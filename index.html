@@ -1067,11 +1067,11 @@ async function generatePDF() {
       y += 84;
     }
 
-    const tableHead = [['#', 'Property', 'Address', 'Sale Date', 'Units', 'Year', 'Sale Price', '$/Unit', 'Cap Rate', '$/SF']];
-    const tableBody = selectedComps.map((c, i) => [
-      String(i + 1), c.name || '', c.address || '', fmtDate(c.date),
-      c.units != null ? String(c.units) : NA, c.yearBuilt != null ? String(c.yearBuilt) : NA,
-      fmtFull(c.price), fmtPPU(c.ppu), fmtCap(c.cap), fmtPSF(c.psf),
+    const tableHead = [['Property', 'Address', 'Sale Date', 'Year Built', 'Unit Count', 'Sale Price', '$/Unit', '$/SF', 'Cap Rate']];
+    const tableBody = selectedComps.map(c => [
+      c.name || '', c.address || '', fmtDate(c.date),
+      c.yearBuilt != null ? String(c.yearBuilt) : NA, c.units != null ? String(c.units) : NA,
+      fmtFull(c.price), fmtPPU(c.ppu), fmtPSF(c.psf), fmtCap(c.cap),
     ]);
 
     // Averages: sale price and units are straight averages; year built is unit-weighted; cap rate is price-weighted;
@@ -1085,8 +1085,8 @@ async function generatePDF() {
     const psfSet = selectedComps.filter(c => c.price != null && c.psf);
     const wAvgPSF = psfSet.length ? psfSet.reduce((a, c) => a + c.price, 0) / psfSet.reduce((a, c) => a + c.price / c.psf, 0) : null;
 
-    const avgRow = ['', 'COMP AVERAGES', '', '', avgUnits != null ? Math.round(avgUnits).toString() : NA, avgYear != null ? Math.round(avgYear).toString() : NA, fmtFull(avgPrice), fmtPPU(wAvgPPU), fmtCap(avgCap), fmtPSF(wAvgPSF)];
-    const subjRow = hasSubject ? ['', 'SUBJECT PROPERTY', subj.addr || '', '', subj.units != null ? String(subj.units) : NA, subj.year != null ? String(subj.year) : NA, fmtFull(subj.price), fmtPPU(subj.ppu), fmtCap(subj.cap), fmtPSF(subj.psf)] : null;
+    const avgRow = ['COMP AVERAGES', '', '', avgYear != null ? Math.round(avgYear).toString() : NA, avgUnits != null ? Math.round(avgUnits).toString() : NA, fmtFull(avgPrice), fmtPPU(wAvgPPU), fmtPSF(wAvgPSF), fmtCap(avgCap)];
+    const subjRow = hasSubject ? ['SUBJECT PROPERTY', subj.addr || '', '', subj.year != null ? String(subj.year) : NA, subj.units != null ? String(subj.units) : NA, fmtFull(subj.price), fmtPPU(subj.ppu), fmtPSF(subj.psf), fmtCap(subj.cap)] : null;
 
     pdf.autoTable({
       startY: y,
@@ -1097,17 +1097,16 @@ async function generatePDF() {
       headStyles: { fillColor: [13, 31, 53], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, cellPadding: { top: 8, right: 6, bottom: 8, left: 6 }, halign: 'left' },
       footStyles: { fillColor: [247, 244, 238], textColor: [13, 31, 53], fontStyle: 'bold', fontSize: 8.5, cellPadding: { top: 8, right: 6, bottom: 8, left: 6 } },
       columnStyles: {
-        0: { cellWidth: 24, halign: 'center', textColor: [138, 155, 173] },
-        1: { cellWidth: 140 }, 2: { cellWidth: 170 },
-        3: { cellWidth: 56, halign: 'center' }, 4: { cellWidth: 40, halign: 'center' },
-        5: { cellWidth: 40, halign: 'center' }, 6: { cellWidth: 82, halign: 'right' },
-        7: { cellWidth: 56, halign: 'right' }, 8: { cellWidth: 52, halign: 'right' }, 9: { cellWidth: 40, halign: 'right' },
+        0: { cellWidth: 150 }, 1: { cellWidth: 176 },
+        2: { cellWidth: 58, halign: 'center' }, 3: { cellWidth: 58, halign: 'center' }, 4: { cellWidth: 58, halign: 'center' },
+        5: { cellWidth: 84, halign: 'right' }, 6: { cellWidth: 50, halign: 'right' },
+        7: { cellWidth: 44, halign: 'right' }, 8: { cellWidth: 50, halign: 'right' },
       },
       didParseCell: (data) => {
-        // Header (Sale Price onward) and footer rows use the same alignment as the comp rows
-        const ALIGN = { 0: 'center', 3: 'center', 4: 'center', 5: 'center', 6: 'right', 7: 'right', 8: 'right', 9: 'right' };
+        // Header (Sale Date onward) and footer rows use the same alignment as the comp rows
+        const ALIGN = { 2: 'center', 3: 'center', 4: 'center', 5: 'right', 6: 'right', 7: 'right', 8: 'right' };
         const col = data.column.index;
-        if (data.section === 'head' && col >= 6) data.cell.styles.halign = 'right';
+        if (data.section === 'head' && ALIGN[col]) data.cell.styles.halign = ALIGN[col];
         if (data.section === 'foot' && ALIGN[col]) data.cell.styles.halign = ALIGN[col];
         if (data.section === 'foot' && subjRow && data.row.index === 1) { data.cell.styles.fillColor = [200, 153, 58]; data.cell.styles.textColor = [255, 255, 255]; }
         if (data.section === 'body' && data.row.index % 2 === 1) { data.cell.styles.fillColor = [251, 250, 247]; }
