@@ -527,23 +527,15 @@
 <div id="pdfModal" style="display:none" class="modal-backdrop" onclick="if(event.target===this)closePdfModal()">
   <div class="modal">
     <div class="modal-header"><div class="modal-title">Export PDF — Sale Comparables</div><button class="modal-close" onclick="closePdfModal()">×</button></div>
-    <p style="font-size:12px;color:var(--text2);margin-bottom:14px;">Generate a clean, IC-ready PDF summary. Optionally add a subject property to compare against the comp set.</p>
+    <p style="font-size:12px;color:var(--text2);margin-bottom:14px;">Generate a clean, IC-ready PDF summary. The report lists only the comps selected below.</p>
 
     <div class="form-grid">
       <div class="form-section">Report details</div>
       <div class="form-field full"><label>Report title (optional)</label><input type="text" id="pdf_title" placeholder="Westside Multifamily Comps — May 2026"></div>
 
-      <div class="form-section">Subject property (optional)</div>
-      <div class="form-field full"><label>Property name</label><input type="text" id="pdf_subj_name" placeholder="The Avenue Apartments"></div>
-      <div class="form-field full"><label>Address</label><input type="text" id="pdf_subj_addr" placeholder="1234 Sunset Blvd, Los Angeles, CA"></div>
-      <div class="form-field"><label>Units</label><input type="number" id="pdf_subj_units" placeholder="180"></div>
-      <div class="form-field"><label>Year built</label><input type="number" id="pdf_subj_year" placeholder="2018"></div>
-      <div class="form-field"><label>Proposed purchase price ($)</label><input type="number" id="pdf_subj_price" placeholder="65000000"></div>
-      <div class="form-field"><label>Proposed cap rate (%)</label><input type="number" step="0.01" id="pdf_subj_cap" placeholder="4.50"></div>
-      <div class="form-field"><label>Total SF (optional)</label><input type="number" id="pdf_subj_sf" placeholder="153000"></div>
-      <div class="form-field"><label>&nbsp;</label><span></span></div>
-      <div class="form-field"><label>Latitude (for map)</label><input type="number" step="0.00001" id="pdf_subj_lat" placeholder="34.0837"></div>
-      <div class="form-field"><label>Longitude (for map)</label><input type="number" step="0.00001" id="pdf_subj_lng" placeholder="-118.2608"><span class="hint">If lat/lng provided, a map page will be added.</span></div>
+      <div class="form-section">Map page (optional)</div>
+      <div class="form-field"><label>Subject latitude</label><input type="number" step="0.00001" id="pdf_subj_lat" placeholder="34.0837"></div>
+      <div class="form-field"><label>Subject longitude</label><input type="number" step="0.00001" id="pdf_subj_lng" placeholder="-118.2608"><span class="hint">Fill in both to add a map page showing the subject and the comps.</span></div>
 
       <div class="form-section">Select comps to include</div>
       <div class="form-field full">
@@ -985,25 +977,18 @@ function weightedAvg(items, valueKey, weightKey = 'units') {
 }
 function simpleAvg(items, key) { const vals = items.map(c => c[key]).filter(v => v != null); return vals.length ? vals.reduce((a,b)=>a+b,0) / vals.length : null; }
 
+// PDF addresses leave out the ZIP code (5-digit or ZIP+4 at the end)
+const stripZip = a => (a || '').trim().replace(/,?\s+\d{5}(-\d{4})?$/, '');
+
 async function generatePDF() {
   const selectedComps = filteredComps.filter(c => pdfSelectedIds.has(c.id)).sort((a,b) => (b.date || '').localeCompare(a.date || ''));
   if (selectedComps.length === 0) { alert('Please select at least one comp to include.'); return; }
 
   const subj = {
-    name: document.getElementById('pdf_subj_name').value.trim(),
-    addr: document.getElementById('pdf_subj_addr').value.trim(),
-    units: parseFloat(document.getElementById('pdf_subj_units').value) || null,
-    year: parseFloat(document.getElementById('pdf_subj_year').value) || null,
-    price: parseFloat(document.getElementById('pdf_subj_price').value) || null,
-    cap: parseFloat(document.getElementById('pdf_subj_cap').value) || null,
-    sf: parseFloat(document.getElementById('pdf_subj_sf').value) || null,
     lat: parseFloat(document.getElementById('pdf_subj_lat').value) || null,
     lng: parseFloat(document.getElementById('pdf_subj_lng').value) || null,
   };
-  subj.ppu = (subj.price && subj.units) ? subj.price / subj.units : null;
-  subj.psf = (subj.price && subj.sf) ? subj.price / subj.sf : null;
-  const hasSubject = !!(subj.name || subj.addr);
-  const hasSubjectMap = hasSubject && subj.lat != null && subj.lng != null;
+  const hasSubjectMap = subj.lat != null && subj.lng != null;
 
   const reportTitle = document.getElementById('pdf_title').value.trim() || 'Sale Comparables Analysis';
   document.getElementById('loadingOverlay').classList.add('show');
@@ -1033,43 +1018,11 @@ async function generatePDF() {
     pdf.setFontSize(10); pdf.setTextColor(200, 153, 58);
     pdf.text(reportTitle, pageW - margin, 44, { align: 'right' });
 
-    let y = 80;
-
-    if (hasSubject) {
-      pdf.setFillColor(247, 244, 238);
-      pdf.rect(margin, y, pageW - 2*margin, 70, 'F');
-      pdf.setDrawColor(200, 153, 58); pdf.setLineWidth(2);
-      pdf.line(margin, y, margin, y + 70);
-      pdf.setLineWidth(0.5);
-      pdf.setTextColor(200, 153, 58); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8);
-      pdf.text('SUBJECT PROPERTY', margin + 12, y + 16);
-      pdf.setTextColor(13, 31, 53); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(13);
-      pdf.text(subj.name || 'Subject', margin + 12, y + 32);
-      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9); pdf.setTextColor(90, 106, 122);
-      pdf.text(subj.addr || '', margin + 12, y + 46);
-
-      const statsX = pageW * 0.45;
-      const cellW = (pageW - margin - statsX) / 5;
-      const stats = [
-        ['Purchase Price', fmtPrice(subj.price)],
-        ['Price / Unit', fmtPPU(subj.ppu)],
-        ['Cap Rate', fmtCap(subj.cap)],
-        ['Units', subj.units != null ? String(subj.units) : NA],
-        ['Year Built', subj.year != null ? String(subj.year) : NA],
-      ];
-      stats.forEach((s, i) => {
-        const x = statsX + i * cellW;
-        pdf.setTextColor(138, 155, 173); pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7);
-        pdf.text(s[0].toUpperCase(), x, y + 22);
-        pdf.setTextColor(13, 31, 53); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(12);
-        pdf.text(s[1], x, y + 40);
-      });
-      y += 84;
-    }
+    const y = 80;
 
     const tableHead = [['Property', 'Address', 'Sale Date', 'Year Built', 'Unit Count', 'Sale Price', '$/Unit', '$/SF', 'Cap Rate']];
     const tableBody = selectedComps.map(c => [
-      c.name || '', c.address || '', fmtDate(c.date),
+      c.name || '', stripZip(c.address), fmtDate(c.date),
       c.yearBuilt != null ? String(c.yearBuilt) : NA, c.units != null ? String(c.units) : NA,
       fmtFull(c.price), fmtPPU(c.ppu), fmtPSF(c.psf), fmtCap(c.cap),
     ]);
@@ -1086,11 +1039,10 @@ async function generatePDF() {
     const wAvgPSF = psfSet.length ? psfSet.reduce((a, c) => a + c.price, 0) / psfSet.reduce((a, c) => a + c.price / c.psf, 0) : null;
 
     const avgRow = ['COMP AVERAGES', '', '', avgYear != null ? Math.round(avgYear).toString() : NA, avgUnits != null ? Math.round(avgUnits).toString() : NA, fmtFull(avgPrice), fmtPPU(wAvgPPU), fmtPSF(wAvgPSF), fmtCap(avgCap)];
-    const subjRow = hasSubject ? ['SUBJECT PROPERTY', subj.addr || '', '', subj.year != null ? String(subj.year) : NA, subj.units != null ? String(subj.units) : NA, fmtFull(subj.price), fmtPPU(subj.ppu), fmtPSF(subj.psf), fmtCap(subj.cap)] : null;
 
     pdf.autoTable({
       startY: y,
-      head: tableHead, body: tableBody, foot: subjRow ? [avgRow, subjRow] : [avgRow],
+      head: tableHead, body: tableBody, foot: [avgRow],
       margin: { left: margin, right: margin },
       theme: 'plain',
       styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 6, right: 6, bottom: 6, left: 6 }, lineColor: [220, 220, 220], lineWidth: 0.4, textColor: [13, 31, 53] },
@@ -1108,7 +1060,6 @@ async function generatePDF() {
         const col = data.column.index;
         if (data.section === 'head' && ALIGN[col]) data.cell.styles.halign = ALIGN[col];
         if (data.section === 'foot' && ALIGN[col]) data.cell.styles.halign = ALIGN[col];
-        if (data.section === 'foot' && subjRow && data.row.index === 1) { data.cell.styles.fillColor = [200, 153, 58]; data.cell.styles.textColor = [255, 255, 255]; }
         if (data.section === 'body' && data.row.index % 2 === 1) { data.cell.styles.fillColor = [251, 250, 247]; }
       },
     });
